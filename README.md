@@ -9,7 +9,7 @@
 ![Plataforma](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![Análise](https://img.shields.io/badge/Análise-Estática-2ea043?style=for-the-badge)
 
-**Feito por ZMcomunnity**   
+**Feito por ZMcomunnity e UtilityHub**   
 
 </div>
 
