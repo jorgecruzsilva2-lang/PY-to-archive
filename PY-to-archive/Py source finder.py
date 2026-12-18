@@ -44,6 +44,7 @@ import tempfile
 import threading
 import time
 import tokenize
+import traceback
 import tkinter as tk
 import tkinter.font as tkfont
 import urllib.error
@@ -5290,7 +5291,7 @@ class App(ctk.CTk):
         try:
             self._history = HistoryStore()
             self._history_error = None
-        except (OSError, RuntimeError) as exc:
+        except (OSError, RuntimeError, sqlite3.Error) as exc:
             self._history = None
             self._history_error = str(exc)
         self._analysis_window = None
@@ -5309,6 +5310,21 @@ class App(ctk.CTk):
         self._register_shortcuts()
         self._show_welcome()
         self.after_idle(self._refresh_proc_list)
+
+    def report_callback_exception(self, exc, val, tb):
+        details = "".join(traceback.format_exception(exc, val, tb))
+        try:
+            sys.stderr.write(details + "\n")
+        except OSError:
+            pass
+        try:
+            messagebox.showerror(
+                "Erro inesperado",
+                f"Ocorreu um erro na interface:\n{val}\n\nVocê pode continuar usando o programa ou reiniciar se necessário.",
+                parent=self,
+            )
+        except tk.TclError:
+            pass
 
     def _shutdown(self):
         if self._project_indexer is not None:
@@ -12212,15 +12228,58 @@ def default_history_path() -> Path:
     return root / "Utility Hub" / "Py Source Finder" / "history.sqlite3"
 
 
+def history_path_candidates() -> list[Path]:
+    """Ordena os locais para o banco de histórico, do preferido ao último recurso.
+
+    O SQLite precisa criar os arquivos de WAL (``-wal``/``-shm``) ao lado do
+    banco, então o diretório tem que ser gravável de verdade. Se a pasta do
+    APPDATA existir mas estiver sem permissão de escrita (redirecionamento,
+    OneDrive, antivírus, sandbox), cai para o próximo candidato em vez de
+    derrubar o aplicativo na inicialização.
+    """
+    candidates: list[Path] = []
+    seen: set[str] = set()
+
+    def add(root: Path) -> None:
+        path = (root / "Utility Hub" / "Py Source Finder" / "history.sqlite3").resolve()
+        key = os.path.normcase(str(path))
+        if key not in seen:
+            seen.add(key)
+            candidates.append(path)
+
+    if os.environ.get("APPDATA"):
+        add(Path(os.environ["APPDATA"]))
+    if os.environ.get("LOCALAPPDATA"):
+        add(Path(os.environ["LOCALAPPDATA"]))
+    add(Path.home() / ".local" / "state")
+    add(Path(tempfile.gettempdir()))
+    return candidates
+
+
 class HistoryStore:
     """Transactional job history with bounded retention and JSON metadata."""
 
     def __init__(self, path: Optional[str | os.PathLike[str]] = None,
                  retention_limit: int = DEFAULT_HISTORY_LIMIT):
-        self.path = Path(path).expanduser().resolve() if path else default_history_path()
         self.retention_limit = max(10, int(retention_limit))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
+        if path is not None:
+            self.path = Path(path).expanduser().resolve()
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._initialize()
+            return
+        last_error: Optional[BaseException] = None
+        for candidate in history_path_candidates():
+            try:
+                candidate.parent.mkdir(parents=True, exist_ok=True)
+                self.path = candidate
+                self._initialize()
+                return
+            except (OSError, sqlite3.Error) as exc:
+                last_error = exc
+                continue
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("Não foi possível abrir o banco de histórico em nenhum local.")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=15, isolation_level="DEFERRED")

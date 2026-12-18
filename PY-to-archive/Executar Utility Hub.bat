@@ -1,5 +1,6 @@
 @echo off
 setlocal
+chcp 65001 >nul
 cd /d "%~dp0"
 
 set "APP=Py source finder.py"
@@ -9,31 +10,16 @@ if not exist "%APP%" (
     exit /b 2
 )
 
-if exist "C:\Python314\python.exe" (
-    "C:\Python314\python.exe" "%APP%" %*
-    goto :finished
+set "BOOTSTRAP=%~dp0bootstrap_utility_hub.ps1"
+if not exist "%BOOTSTRAP%" (
+    echo Nao encontrei "bootstrap_utility_hub.ps1" nesta pasta.
+    pause
+    exit /b 2
 )
 
-where py >nul 2>&1
-if not errorlevel 1 (
-    py -3 "%APP%" %*
-    goto :finished
-)
-
-where python >nul 2>&1
-if not errorlevel 1 (
-    python "%APP%" %*
-    goto :finished
-)
-
-echo Python nao foi encontrado. Instale o Python 3.14 ou adicione-o ao PATH.
-set "APP_EXIT=9009"
-goto :show_result
-
-:finished
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%BOOTSTRAP%" %*
 set "APP_EXIT=%ERRORLEVEL%"
 
-:show_result
 if not "%APP_EXIT%"=="0" (
     echo.
     echo O Utility Hub terminou com o codigo %APP_EXIT%.
